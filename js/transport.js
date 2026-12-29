@@ -27,6 +27,11 @@ export class Transport {
     return this._origin + songTime / this.rate;
   }
 
+  /** Song time at a given context time (past or future), as if playing throughout. */
+  songAt(contextTime) {
+    return (contextTime - this._origin) * this.rate;
+  }
+
   play() {
     if (this.playing) return;
     let t = this._paused;
