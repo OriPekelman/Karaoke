@@ -28,6 +28,7 @@
     <button class="label" id="btn-voice" title="Which part is mine (V)" hidden>—</button>
     <button class="label" id="btn-all" title="Draw every part (A)" aria-pressed="true" hidden>All</button>
     <button class="label" id="btn-lang" title="Sung language (L)" hidden>—</button>
+    <button class="label" id="btn-record" title="Record yourself singing this song (M)" aria-pressed="false">Record</button>
     <button class="label" id="btn-find" title="The setlist: find, open, reorder (S)">Setlist</button>
     <button class="label" id="btn-guide" title="The tone that sings the notes with you (G)" aria-pressed="true">Tone on</button>
     <button class="label" id="btn-accomp" title="The other instruments (B)" aria-pressed="true" hidden>Piano on</button>
@@ -62,7 +63,7 @@
     <span class="label dim" id="tweaks"></span>
   </div>
   <div class="keys label dim">
-    <kbd>space</kbd> play <kbd>←</kbd><kbd>→</kbd> seek <kbd>↑</kbd><kbd>↓</kbd> key <kbd>[</kbd><kbd>]</kbd> tempo <kbd>L</kbd> language <kbd>V</kbd> part <kbd>A</kbd> all parts <kbd>B</kbd> instruments <kbd>C</kbd> chords <kbd>S</kbd> setlist <kbd>N</kbd> next song <kbd>R</kbd> restart
+    <kbd>space</kbd> play <kbd>←</kbd><kbd>→</kbd> seek <kbd>↑</kbd><kbd>↓</kbd> key <kbd>[</kbd><kbd>]</kbd> tempo <kbd>L</kbd> language <kbd>V</kbd> part <kbd>A</kbd> all parts <kbd>B</kbd> instruments <kbd>C</kbd> chords <kbd>S</kbd> setlist <kbd>M</kbd> record <kbd>N</kbd> next song <kbd>R</kbd> restart
   </div>
 </footer>
 
@@ -113,6 +114,44 @@
       <span class="label dim" id="side-note">drag to reorder</span>
     </div>
   </div>
+</aside>
+
+<aside id="recorder" hidden aria-label="Recording session">
+  <div class="rec-head">
+    <span class="label">Record</span>
+    <span class="label dim" id="rec-state">camera off</span>
+    <button class="label" id="rec-close" title="Close (M)">Close</button>
+  </div>
+
+  <div class="rec-view" id="rec-view" hidden>
+    <video id="rec-preview" autoplay muted playsinline></video>
+    <span class="rec-badge label" id="rec-badge">● rec</span>
+    <i id="rec-level" title="microphone level"></i>
+  </div>
+
+  <div class="rec-setup">
+    <input id="rec-singer" type="text" placeholder="your name" autocomplete="name" spellcheck="false" aria-label="Your name">
+    <select class="label" id="rec-kind" aria-label="What to record">
+      <option value="video">Camera and mic</option>
+      <option value="audio">Mic only</option>
+    </select>
+    <select class="label" id="rec-camera" aria-label="Camera" hidden></select>
+    <select class="label" id="rec-mic" aria-label="Microphone" hidden></select>
+  </div>
+  <p class="label dim rec-part" id="rec-part"></p>
+  <p class="rec-hint" id="rec-hint">Wear headphones — the song plays in your ears and only your voice is recorded.</p>
+
+  <div class="rec-controls">
+    <button class="label" id="rec-arm">Turn on camera</button>
+    <button class="label" id="rec-go" title="Record, pause, continue (space)" hidden>● Record</button>
+    <button class="label" id="rec-back" title="Go back 5 seconds (←)" hidden>⟲ 5s</button>
+    <button class="label" id="rec-undo" title="Throw away the last take and go back to where it started" hidden>Undo take</button>
+    <button class="label" id="rec-finish" title="Stop, keep the session, turn the camera off" hidden>Finish</button>
+  </div>
+  <ol id="rec-takes" aria-label="Takes in this session"></ol>
+
+  <p class="label dim side-title" id="rec-saved-title" hidden>Kept sessions</p>
+  <ul id="rec-sessions" aria-label="Kept sessions"></ul>
 </aside>
 
 <div id="scrub" role="slider" aria-label="Seek"><i id="scrub-fill"></i></div>

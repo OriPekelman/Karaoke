@@ -13,6 +13,9 @@ import { Synth } from './synth.js';
 import { Stage } from './stage.js';
 import { LyricView } from './lyrics.js';
 import { approach, clamp, formatTime, el } from './util.js';
+import { Capture, canRecord, outputLatency, newSession, saveTake, saveSession, dropTake,
+  listSessions, deleteSession, exportSession } from './recorder.js';
+import { plan, takeFile } from './takes.js';
 
 const $ = id => document.getElementById(id);
 
@@ -30,6 +33,12 @@ const ui = {
   btnOpen: $('btn-open'), btnGuide: $('btn-guide'), btnTheme: $('btn-theme'),
   btnLang: $('btn-lang'), btnVoice: $('btn-voice'), btnAll: $('btn-all'), btnAccomp: $('btn-accomp'),
   btnSpeed: $('btn-speed'), btnSlower: $('btn-slower'), btnFaster: $('btn-faster'),
+  btnRecord: $('btn-record'), recorder: $('recorder'), recState: $('rec-state'), recClose: $('rec-close'),
+  recView: $('rec-view'), recPreview: $('rec-preview'), recLevel: $('rec-level'), recBadge: $('rec-badge'),
+  recSinger: $('rec-singer'), recKind: $('rec-kind'), recCamera: $('rec-camera'), recMic: $('rec-mic'),
+  recPart: $('rec-part'), recHint: $('rec-hint'),
+  recArm: $('rec-arm'), recGo: $('rec-go'), recBack: $('rec-back'), recUndo: $('rec-undo'), recFinish: $('rec-finish'),
+  recTakes: $('rec-takes'), recSavedTitle: $('rec-saved-title'), recSessions: $('rec-sessions'),
 };
 
 const SPEED_MIN = 0.5, SPEED_MAX = 1.5, SPEED_STEP = 0.05;
@@ -41,6 +50,9 @@ synth.accompanying = true;   // the other instruments are part of the song, not 
 const lyrics = new LyricView({ root: $('lines'), stackEl: $('stack'), nextEl: $('line-next') });
 const stage = new Stage($('pitch'), $('band'), $('stack'));
 const library = new Library();
+const capture = new Capture(ctx);
+// The open session, the take being recorded, and whether one is starting.
+const rec = { session: null, take: null, starting: false, ending: null };
 
 let score = null;
 let opened = {};         // the setlist entry the score came from, when there was one
@@ -73,6 +85,8 @@ async function load(promise, listed = {}) {
     const next = await promise;
     // A slow file must not land on top of a song asked for after it.
     if (token !== loadToken) return;
+    // A session is one song: opening another one closes it, kept as it is.
+    if (rec.session) await finishSession('a new song was opened — the session is kept');
     score = next;
     opened = listed;
     trackIndex = 0;
@@ -110,6 +124,7 @@ async function load(promise, listed = {}) {
     renderLanguageButton();
     renderVoiceButton();
     renderAllVoicesButton();
+    renderRecorder();
     showSplash(true);
     setLoading(false);
     status('ready');
@@ -202,19 +217,25 @@ function frame() {
 
   ui.clock.textContent = `${formatTime(Math.max(0, t))} / ${formatTime(score.duration)}`;
   ui.scrubFill.style.width = `${clamp(t / score.duration, 0, 1) * 100}%`;
+  if (capture.open) ui.recLevel.style.setProperty('--level', capture.level().toFixed(3));
 
   if (transport.playing && t >= score.duration + 0.6) {
-    transport.pause();
-    synth.stop();
-    document.body.classList.remove('immersed');
-    status('done');
+    const wasTake = !!rec.take;
+    pause();
+    if (!wasTake) status('done');
   }
 }
 requestAnimationFrame(frame);
 
 // ── transport control ────────────────────────────────────────────────
 
-transport.onSeek = () => { synth.resync(); stage.snap(); };
+transport.onSeek = () => {
+  synth.resync();
+  stage.snap();
+  // Moving the playhead mid-take ends the take: a take is one unbroken stretch
+  // of song, which is what lets it be placed on the timeline at all.
+  if (rec.take) pause();
+};
 
 /**
  * Song time is read off the audio clock, so a suspended context is not merely
@@ -237,6 +258,7 @@ async function play() {
   }
 
   setError('');
+  if (rec.session && capture.open) { await beginTake(); return; }
   transport.play();
   synth.start();
   showSplash(false);
@@ -245,13 +267,18 @@ async function play() {
 }
 
 function pause() {
+  const wasTake = !!rec.take;
   transport.pause();
   synth.stop();
   document.body.classList.remove('immersed');
   status('paused');
+  if (wasTake) rec.ending = endTake();
 }
 
-function toggle() { transport.playing ? pause() : play(); }
+function toggle() {
+  if (rec.starting) return;
+  transport.playing ? pause() : play();
+}
 
 // ── input ────────────────────────────────────────────────────────────
 
@@ -277,6 +304,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'v' || k === 'V') cycleVoice();
   else if (k === 'a' || k === 'A') toggleAllVoices();
   else if (k === 'o' || k === 'O') ui.fileInput.click();
+  else if (k === 'm' || k === 'M') openRecorder(ui.recorder.hidden);
   else if (k === 'n' || k === 'N') { library.step(1); openSong(library.index); }
   else if (k === 'p' || k === 'P') { library.step(-1); openSong(library.index); }
 });
@@ -401,6 +429,11 @@ function renderLanguageButton() {
  */
 function cycleVoice() {
   if (!score || score.voices.length < 2) return;
+  // A session records one part; another part is another session.
+  if (rec.session) {
+    status('finish the recording session to change part');
+    return;
+  }
   voiceIndex = (voiceIndex + 1) % score.voices.length;
   lyrics.setVoice(voiceIndex);
   stage.setVoices(drawnVoices());
@@ -1109,6 +1142,363 @@ async function alignTrack(buffer, name) {
   }
 }
 
+// ── recording a session ──────────────────────────────────────────────
+
+/**
+ * Record yourself singing this song, to be composed later with other people
+ * who recorded theirs on other days. The song plays in your headphones exactly
+ * as it does when you practise — tone, piano, recording, speed — and only the
+ * camera and the microphone are kept.
+ *
+ * Space records, space pauses, space carries on. Going back (←, the hairline,
+ * ⟲ 5s) and pressing space again records a new take from there with a few
+ * seconds of run-up, and the new take replaces the old one from that point on.
+ * Nothing is ever cut or overwritten: every take is kept and session.json says
+ * which one counts where.
+ */
+const PART_NOTE = 'records';
+
+function openRecorder(on = true) {
+  if (on && !canRecord()) {
+    setError('this browser cannot record — it has no camera access or no MediaRecorder');
+    return;
+  }
+  ui.recorder.hidden = !on;
+  ui.btnRecord.setAttribute('aria-pressed', String(on || !!rec.session));
+  if (on) {
+    if (!ui.recSinger.value) ui.recSinger.value = localStorage.getItem('karaoke.singer') || '';
+    renderRecorder();
+    renderSessions();
+  }
+}
+
+function partNow() {
+  // A song with one singer has no part to name; "Voice" would only be noise.
+  const voice = (score?.voices?.length ?? 0) > 1 ? score.voices[voiceIndex] : null;
+  return { index: voiceIndex, label: voice?.label ?? '', name: voice?.name ?? '' };
+}
+
+async function armRecorder() {
+  if (!score) { status('open a song first'); return; }
+  ui.recArm.disabled = true;
+  ui.recState.textContent = 'asking for the camera…';
+  try {
+    const kind = rec.session?.media.kind ?? ui.recKind.value;
+    await ctx.resume().catch(() => {});
+    const stream = await capture.start({ kind, camera: ui.recCamera.value, mic: ui.recMic.value });
+    ui.recPreview.srcObject = kind === 'video' ? stream : null;
+    ui.recView.hidden = false;
+    ui.recView.classList.toggle('audio-only', kind !== 'video');
+    await renderDevices();
+    if (!rec.session) {
+      rec.session = newSession({
+        singer: ui.recSinger.value.trim(),
+        part: partNow(),
+        song: {
+          title: ui.title.textContent || score.title || '',
+          composer: score.composer || opened.artist || '',
+          source: opened.source || '',
+          duration: score.duration,
+        },
+        kind,
+        mimeType: capture.mimeType,
+        latency: outputLatency(ctx),
+        setup: {
+          guideTone: synth.enabled,
+          accompaniment: !!(synth.accompanying && score.accompaniment),
+          backing: synth.track.buffer
+            ? { name: synth.track.name, offset: synth.track.offset, stretch: synth.track.stretch }
+            : null,
+        },
+      });
+      await saveSession(rec.session);
+    }
+    setError('');
+    status('ready to record — press space');
+  } catch (err) {
+    capture.stop();
+    const why = err?.name === 'NotAllowedError' ? 'the browser was not allowed to use the camera or microphone'
+      : err?.name === 'NotFoundError' ? (ui.recKind.value === 'video' ? 'no camera or microphone was found — try "Mic only"' : 'no microphone was found')
+      : err?.name === 'NotReadableError' ? 'the camera or microphone is in use by another app'
+      : err?.message || String(err);
+    setError(`could not start recording: ${why}`);
+  } finally {
+    ui.recArm.disabled = false;
+    renderRecorder();
+  }
+}
+
+async function renderDevices() {
+  if (!capture.open) return;
+  const { cameras, mics } = await capture.devices().catch(() => ({ cameras: [], mics: [] }));
+  const fill = (select, list) => {
+    select.replaceChildren(...list.map(d => {
+      const o = new Option(d.label, d.id);
+      o.selected = d.active;
+      return o;
+    }));
+    select.hidden = list.length < 2;
+  };
+  fill(ui.recCamera, capture.kind === 'video' ? cameras : []);
+  fill(ui.recMic, mics);
+}
+
+/**
+ * Start a take from where the playhead is. At the top of the song that is the
+ * count-in; anywhere else it is a few seconds earlier, so there is something to
+ * come in on — the take only counts from where the playhead was.
+ */
+async function beginTake() {
+  if (rec.take || rec.starting) return;
+  rec.starting = true;
+  try {
+    if (transport.time >= transport.duration - 0.01) transport.seek(-transport.leadIn);
+    const { punchIn, from } = plan(transport.time, transport.leadIn);
+    if (Math.abs(from - transport.time) > 1e-3) transport.seek(from);
+    const startedAt = await capture.begin();
+    transport.play();
+    synth.start();
+    // What the singer hears at a context time reached their ears a little
+    // later, so a sound recorded at that moment belongs to slightly earlier song.
+    const lag = outputLatency(ctx).total;
+    rec.take = {
+      n: (rec.session.takes.at(-1)?.n ?? 0) + 1,
+      punchIn,
+      startedAt,
+      songStart: transport.songAt(startedAt - lag),
+      rate: transport.rate,
+      transpose: synth.transpose,
+      recordedAt: Date.now(),
+    };
+    showSplash(false);
+    document.body.classList.add('immersed', 'recording');
+    status(punchIn > -transport.leadIn ? `recording take ${rec.take.n} — counts from ${formatTime(punchIn)}` : `recording take ${rec.take.n}`);
+  } catch (err) {
+    setError(`could not start the take: ${err.message || err}`);
+  } finally {
+    rec.starting = false;
+    renderRecorder();
+  }
+}
+
+async function endTake() {
+  const take = rec.take;
+  const session = rec.session;
+  rec.take = null;
+  document.body.classList.remove('recording');
+  renderRecorder();
+  try {
+    const done = await capture.end();
+    if (!done || !session) return;
+    const duration = Math.max(0, done.endedAt - take.startedAt);
+    const kept = {
+      n: take.n,
+      file: takeFile(take.n, done.mimeType),
+      mimeType: done.mimeType,
+      songStart: take.songStart,
+      punchIn: take.punchIn,
+      songEnd: take.songStart + duration * take.rate,
+      duration,
+      rate: take.rate,
+      transpose: take.transpose,
+      recordedAt: take.recordedAt,
+      bytes: done.blob.size,
+    };
+    // Paused inside the run-up: there is nothing of this take that would count.
+    if (!done.blob.size || kept.songEnd <= kept.punchIn + 0.05) {
+      status('paused before the take began — nothing kept');
+      return;
+    }
+    session.takes.push(kept);
+    await saveTake(session, kept, done.blob);
+    status(`take ${kept.n} kept · ${formatTime(Math.max(0, kept.punchIn))}–${formatTime(kept.songEnd)} · space to carry on`);
+  } catch (err) {
+    setError(`the take could not be saved: ${err.message || err}`);
+  } finally {
+    renderRecorder();
+    renderSessions();
+  }
+}
+
+/** Stop, keep everything, turn the camera off. */
+async function finishSession(note = 'session kept') {
+  if (rec.take) pause();
+  await rec.ending;
+  capture.stop();
+  ui.recPreview.srcObject = null;
+  ui.recView.hidden = true;
+  const had = rec.session;
+  rec.session = null;
+  // A session nobody recorded anything in is not worth a row in the list.
+  if (had?.takes.length) {
+    await saveSession(had).catch(() => {});
+    status(note);
+  } else if (had) {
+    await deleteSession(had.id).catch(() => {});
+    status('nothing was recorded');
+  }
+  renderRecorder();
+  renderSessions();
+}
+
+async function undoTake() {
+  const session = rec.session;
+  const last = session?.takes.at(-1);
+  if (!last || rec.take) return;
+  session.takes.pop();
+  await dropTake(session, last.n).catch(err => setError(`could not drop the take: ${err.message}`));
+  transport.seek(last.punchIn);
+  status(`take ${last.n} thrown away — back at ${formatTime(Math.max(0, last.punchIn))}`);
+  renderRecorder();
+  renderSessions();
+}
+
+/** Carry on a kept session, on another day, from where its last take ended. */
+async function resumeSession(saved) {
+  if (rec.session) await finishSession();
+  // Back to the part this session records, before it is open and the part locks.
+  if (score?.voices?.[saved.part?.index] && saved.part.index !== voiceIndex) {
+    while (voiceIndex !== saved.part.index) cycleVoice();
+  }
+  rec.session = saved;
+  ui.recSinger.value = saved.singer || ui.recSinger.value;
+  ui.recKind.value = saved.media.kind;
+  await armRecorder();
+  if (!capture.open) { rec.session = null; renderRecorder(); return; }
+  const end = Math.max(0, ...saved.takes.map(t => t.songEnd));
+  if (end > 0) transport.seek(Math.min(end, transport.duration));
+  status(`carrying on ${saved.song?.title || 'the session'} — press space`);
+  renderSessions();
+}
+
+function sameSong(saved) {
+  if (!score || !saved.song) return false;
+  if (saved.song.source && opened.source) return saved.song.source === opened.source;
+  return saved.song.title === ui.title.textContent;
+}
+
+function renderRecorder() {
+  const on = capture.open;
+  const session = rec.session;
+  const recording = !!rec.take || rec.starting;
+  ui.btnRecord.textContent = recording ? '● Rec' : 'Record';
+  ui.btnRecord.classList.toggle('live', recording);
+  ui.btnRecord.setAttribute('aria-pressed', String(!ui.recorder.hidden || !!session));
+
+  ui.recState.textContent = !score ? 'open a song first'
+    : recording ? `recording take ${rec.take?.n ?? ''}`
+    : on ? (session?.takes.length ? `paused at ${formatTime(Math.max(0, transport.time))}` : 'ready')
+    : 'camera off';
+  ui.recBadge.hidden = !recording;
+
+  const part = session?.part ?? partNow();
+  const several = (score?.voices?.length ?? 0) > 1;
+  ui.recPart.textContent = score
+    ? `${several && part.label ? `${PART_NOTE} part ${part.label}${part.name && part.name !== part.label ? ` (${part.name})` : ''} of ` : `${PART_NOTE} `}${session?.song.title || ui.title.textContent}`
+    : '';
+
+  ui.recArm.hidden = on;
+  ui.recArm.disabled = !score;
+  ui.recArm.textContent = ui.recKind.value === 'video' ? 'Turn on camera' : 'Turn on mic';
+  ui.recKind.disabled = !!session?.takes.length || on;
+  if (session) ui.recKind.value = session.media.kind;
+  ui.recCamera.disabled = ui.recMic.disabled = recording;
+
+  for (const b of [ui.recGo, ui.recBack, ui.recFinish]) b.hidden = !on;
+  ui.recUndo.hidden = !on || !session?.takes.length;
+  ui.recGo.textContent = recording ? '❚❚ Pause' : session?.takes.length ? '● Continue' : '● Record';
+  ui.recGo.classList.toggle('live', recording);
+  ui.recBack.disabled = ui.recUndo.disabled = recording;
+
+  ui.recTakes.replaceChildren(...(session?.takes ?? []).map(t => {
+    const li = el('li', '');
+    li.append(el('span', 'name', `Take ${t.n}`));
+    li.append(el('span', 'who', `${formatTime(Math.max(0, t.punchIn))}–${formatTime(t.songEnd)}${Math.abs(t.rate - 1) > 0.001 ? ` · ${Math.round(t.rate * 100)}%` : ''}`));
+    li.title = 'Go to where this take starts counting';
+    li.addEventListener('click', () => { if (!rec.take) transport.seek(t.punchIn); });
+    return li;
+  }));
+}
+
+async function renderSessions() {
+  if (ui.recorder.hidden) return;
+  const all = await listSessions().catch(() => []);
+  ui.recSavedTitle.hidden = !all.length;
+  ui.recSessions.replaceChildren(...all.map(saved => {
+    const li = el('li', saved.id === rec.session?.id ? 'current' : '');
+    const when = new Date(saved.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    li.append(el('span', 'name', saved.song?.title || 'Untitled'));
+    li.append(el('span', 'who', [saved.singer, saved.part?.label, `${saved.takes.length} take${saved.takes.length === 1 ? '' : 's'}`, saved.media?.kind === 'audio' ? 'audio' : '', when].filter(Boolean).join(' · ')));
+
+    const actions = el('span', 'actions');
+    if (saved.id !== rec.session?.id && sameSong(saved)) {
+      const go = el('button', 'label', 'Carry on');
+      go.title = 'Record more takes in this session';
+      go.addEventListener('click', () => resumeSession(saved));
+      actions.append(go);
+    }
+    const down = el('button', 'label', 'Download');
+    down.title = 'Every take, and session.json saying where each one sits in the song';
+    down.disabled = !saved.takes.length;
+    down.addEventListener('click', () => downloadSession(saved, down));
+    actions.append(down);
+    const drop = el('button', 'drop', '×');
+    drop.title = 'Delete this session and its takes';
+    drop.disabled = saved.id === rec.session?.id;
+    drop.addEventListener('click', async () => {
+      if (!confirm(`Delete ${saved.takes.length} take${saved.takes.length === 1 ? '' : 's'} of ${saved.song?.title || 'this song'}? This cannot be undone.`)) return;
+      await deleteSession(saved.id);
+      status('session deleted');
+      renderSessions();
+    });
+    actions.append(drop);
+    li.append(actions);
+    return li;
+  }));
+}
+
+async function downloadSession(saved, button) {
+  button.disabled = true;
+  button.textContent = 'Packing…';
+  try {
+    const { blob, name } = await exportSession(saved);
+    const a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    status(`${name} · ${blob.size < 1e6 ? `${Math.max(1, Math.round(blob.size / 1e3))} KB` : `${(blob.size / 1e6).toFixed(1)} MB`}`);
+  } catch (err) {
+    setError(`could not pack the session: ${err.message || err}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Download';
+  }
+}
+
+ui.btnRecord.addEventListener('click', () => openRecorder(ui.recorder.hidden));
+ui.recClose.addEventListener('click', () => openRecorder(false));
+ui.recArm.addEventListener('click', armRecorder);
+ui.recGo.addEventListener('click', () => { ui.recGo.blur(); toggle(); });
+ui.recBack.addEventListener('click', () => transport.seek(transport.time - 5));
+ui.recUndo.addEventListener('click', undoTake);
+ui.recFinish.addEventListener('click', () => finishSession());
+ui.recKind.addEventListener('change', () => { ui.recKind.blur(); renderRecorder(); });
+for (const select of [ui.recCamera, ui.recMic]) {
+  select.addEventListener('change', () => { select.blur(); if (capture.open && !rec.take) armRecorder(); });
+}
+ui.recSinger.addEventListener('change', () => {
+  const name = ui.recSinger.value.trim();
+  localStorage.setItem('karaoke.singer', name);
+  if (rec.session) { rec.session.singer = name; saveSession(rec.session).then(renderSessions).catch(() => {}); }
+});
+// Enter in the name field hands the keyboard back, so space records.
+ui.recSinger.addEventListener('keydown', e => { if (e.key === 'Enter') ui.recSinger.blur(); });
+// A take in progress is lost with the tab; say so rather than let it happen.
+window.addEventListener('beforeunload', e => { if (rec.take) { e.preventDefault(); e.returnValue = ''; } });
+
 // ── boot ─────────────────────────────────────────────────────────────
 
 showTweaks();
@@ -1136,6 +1526,7 @@ window.karaoke = {
   transport, synth, stage, lyrics, library,
   get score() { return score; },
   play, pause, load, loadFromUrl, openSong,
+  recording: { capture, get session() { return rec.session; }, open: openRecorder, finish: finishSession, list: listSessions, export: exportSession },
   setlist: openSidebar, search: searchAll, usage,
   // Point the app at a server on another port: karaoke.useServer('http://localhost:8090')
   useServer, serverHealth,

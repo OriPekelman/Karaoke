@@ -166,6 +166,7 @@ whichever the language you are reading suggests.
 | <kbd>R</kbd> | restart |
 | <kbd>O</kbd> | open files |
 | <kbd>S</kbd> | the setlist: find, add, reorder |
+| <kbd>M</kbd> | record yourself: camera and microphone, in takes |
 
 The accompaniment plays a **recorded piano** — the FluidR3 General MIDI
 soundfont, one mp3 per pitch, published under CC-BY and fetched from GitHub. A
@@ -294,6 +295,55 @@ or scroll on it. Slowing down is the useful direction — it is how you learn a
 line. The guide tone is regenerated at each new tempo, so **it does not change
 pitch**. A dropped backing track is resampled, so that one does shift; the
 status line says so while it applies.
+
+## Recording yourself
+
+**Record** in the header (or <kbd>M</kbd>) opens a small panel for recording
+your part of a song — camera and microphone, or the microphone alone — so that
+several people can each record theirs on their own day and the voices can be
+put together afterwards. Putting them together is not done here; what this does
+is make sure every recording knows exactly where in the song it belongs.
+
+Wear **headphones**. The song plays in your ears exactly as it does when you
+practise — tone, piano, a dropped recording, a slower speed — and the browser
+records only you. The microphone is asked for raw: echo cancellation, noise
+suppression and automatic gain are all off, because they are made for calls and
+on a sung note they pump and duck, and with headphones on there is no echo to
+cancel.
+
+Type your name, turn the camera on, and press <kbd>space</kbd> to record. Space
+again **pauses**; space again **carries on** from there. To redo a line, **go
+back** — <kbd>←</kbd>, **⟲ 5s**, or a click on the hairline — and press space:
+the song starts three seconds before that point so you have something to come in
+on, and the new take replaces the old one from that point on. **Undo take**
+throws the last one away and takes you back to where it started. Moving the
+playhead or changing speed during a take ends the take, because a take is one
+unbroken stretch of song.
+
+Nothing is ever cut. Every stretch between record and pause is a file of its
+own, written into the browser's storage the moment it ends — a closed tab loses
+at most the take in progress — and **Finish** turns the camera off and keeps the
+session. Kept sessions are listed under the panel: **Carry on** records more
+takes into one (on the song it belongs to, from where it stopped), **Download**
+packs it into a zip, **×** deletes it.
+
+The zip holds the takes as the browser recorded them (WebM, or MP4 on Safari)
+and a `session.json` that says where each one sits:
+
+- times are **song seconds** — the score's clock, 0 at the first beat, negative
+  during the count-in — so takes from different people, at different speeds and
+  in different keys, line up by construction;
+- each take has `songStart` (song time of its first frame), `punchIn` (where it
+  starts to count), `songEnd` and the `rate` it was sung at: media second *m*
+  plays at song time `songStart + m × rate`;
+- `timeline` has already decided which take is heard when — later takes win
+  from their punch-in — as pieces of `{ file, from, to, mediaAt }`.
+
+Starts are measured from the audio clock and allow for the output latency the
+browser reports; they are good to a few tens of milliseconds. Bluetooth
+headphones add latency browsers do not always report, so wired ones are the safe
+choice, and a compositor that wants sample accuracy should still fine-tune by ear
+or by cross-correlation.
 
 ## The setlist
 

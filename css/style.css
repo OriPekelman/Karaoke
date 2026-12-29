@@ -599,6 +599,107 @@ body.loading #splash-hint { display: none; }
 #playlist li.over { border-top-color: var(--ink-soft); }
 #playlist li .kept { color: var(--ink-soft); font-size: .8em; }
 
+/* Recording: a small panel in the corner — you, your level, and the takes.
+   It stays out of the words' way and fades while you sing, like the chrome. */
+#recorder {
+  position: fixed;
+  right: clamp(10px, 2vw, 22px);
+  bottom: clamp(56px, 9vh, 84px);
+  z-index: 25;
+  width: min(300px, 86vw);
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: .5em;
+  padding: 12px 14px;
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  box-shadow: 0 0 40px rgba(0, 0, 0, .4);
+  transition: opacity .6s ease;
+}
+#recorder[hidden] { display: none; }
+body.immersed #recorder { opacity: .35; }
+body.immersed #recorder:hover { opacity: 1; }
+
+.rec-head { display: flex; align-items: baseline; gap: .6em; }
+.rec-head #rec-close { margin-inline-start: auto; }
+
+.rec-view { position: relative; border-radius: 6px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; }
+.rec-view[hidden] { display: none; }
+.rec-view.audio-only { aspect-ratio: auto; height: 14px; background: var(--ink-faint); }
+.rec-view.audio-only video { display: none; }
+/* Mirrored, because that is what a face expects of a screen; the file is not. */
+#rec-preview { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1); }
+.rec-badge { position: absolute; top: 6px; left: 8px; color: var(--alt); }
+.rec-badge[hidden] { display: none; }
+#rec-level {
+  position: absolute;
+  left: 0; bottom: 0;
+  height: 4px;
+  width: calc(var(--level, 0) * 100%);
+  background: var(--ink-soft);
+  transition: width .06s linear;
+}
+
+.rec-setup { display: flex; flex-wrap: wrap; gap: .3em .5em; align-items: baseline; }
+.rec-setup select[hidden] { display: none; }
+#rec-singer {
+  flex: 1 1 100%;
+  min-width: 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  padding: .2em 0 .35em;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 1rem;
+}
+#rec-singer::placeholder { color: var(--ink-dim); }
+#rec-singer:focus { outline: none; border-bottom-color: var(--ink-dim); }
+.rec-part { margin: 0; white-space: normal; }
+.rec-hint { margin: 0; font-family: var(--serif); font-size: .86rem; color: var(--ink-soft); }
+
+.rec-controls { display: flex; flex-wrap: wrap; gap: .25em; }
+.rec-controls button[hidden] { display: none; }
+#rec-arm, #rec-go { color: var(--ink); border-color: var(--rule); }
+#rec-go.live, #btn-record.live { color: var(--alt); border-color: currentColor; }
+#rec-finish { margin-inline-start: auto; }
+
+#rec-takes, #rec-sessions { list-style: none; margin: 0; padding: 0; }
+#rec-takes:empty { display: none; }
+#rec-takes li, #rec-sessions li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .1em .5em;
+  padding: .25em .4em;
+  margin-inline: -.4em;
+  border-radius: 4px;
+  font-family: var(--serif);
+  font-size: .92rem;
+  color: var(--ink);
+}
+#rec-takes li { cursor: pointer; }
+#rec-takes li:hover, #rec-sessions li.current { background: var(--ink-faint); }
+#rec-takes .who, #rec-sessions .who {
+  margin-inline-start: auto;
+  font-family: var(--sans);
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+#rec-sessions .actions { display: flex; gap: .2em; align-items: baseline; flex: 1 1 100%; justify-content: flex-end; }
+#rec-sessions .drop {
+  font-size: 13px; line-height: 1; color: var(--ink-dim);
+  background: none; border: 0; padding: .2em .3em; cursor: pointer;
+}
+#rec-sessions .drop:hover { color: var(--ink); }
+#rec-sessions .drop:disabled { opacity: .3; cursor: default; }
+
 #dropzone {
   position: fixed;
   inset: 0;
