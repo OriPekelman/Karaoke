@@ -16,6 +16,7 @@ import { approach, clamp, formatTime, el } from './util.js';
 import { Capture, canRecord, outputLatency, newSession, saveTake, saveSession, dropTake,
   listSessions, deleteSession, exportSession } from './recorder.js';
 import { plan, takeFile } from './takes.js';
+import { Traces } from './traces.js';
 
 const $ = id => document.getElementById(id);
 
@@ -39,6 +40,7 @@ const ui = {
   recPart: $('rec-part'), recHint: $('rec-hint'),
   recArm: $('rec-arm'), recGo: $('rec-go'), recBack: $('rec-back'), recUndo: $('rec-undo'), recFinish: $('rec-finish'),
   recTakes: $('rec-takes'), recSavedTitle: $('rec-saved-title'), recSessions: $('rec-sessions'),
+  btnPlay: $('btn-play'), btnBack: $('btn-back'), btnRec: $('btn-rec'), splashHint: $('splash-hint'),
 };
 
 const SPEED_MIN = 0.5, SPEED_MAX = 1.5, SPEED_STEP = 0.05;
@@ -51,6 +53,9 @@ const lyrics = new LyricView({ root: $('lines'), stackEl: $('stack'), nextEl: $(
 const stage = new Stage($('pitch'), $('band'), $('stack'));
 const library = new Library();
 const capture = new Capture(ctx);
+// Kept sessions heard (and seen) with the song.
+const traces = new Traces(ctx, transport, $('traces'));
+traces.onChange = () => renderSessions();
 // The open session, the take being recorded, and whether one is starting.
 const rec = { session: null, take: null, starting: false, ending: null };
 
@@ -87,6 +92,8 @@ async function load(promise, listed = {}) {
     if (token !== loadToken) return;
     // A session is one song: opening another one closes it, kept as it is.
     if (rec.session) await finishSession('a new song was opened — the session is kept');
+    // Takes of the last song are not takes of this one.
+    traces.clear();
     score = next;
     opened = listed;
     trackIndex = 0;
@@ -218,6 +225,8 @@ function frame() {
   ui.clock.textContent = `${formatTime(Math.max(0, t))} / ${formatTime(score.duration)}`;
   ui.scrubFill.style.width = `${clamp(t / score.duration, 0, 1) * 100}%`;
   if (capture.open) ui.recLevel.style.setProperty('--level', capture.level().toFixed(3));
+  if (traces.size) traces.frame(t);
+  renderPlayButtons();
 
   if (transport.playing && t >= score.duration + 0.6) {
     const wasTake = !!rec.take;
@@ -231,6 +240,7 @@ requestAnimationFrame(frame);
 
 transport.onSeek = () => {
   synth.resync();
+  traces.resync();
   stage.snap();
   // Moving the playhead mid-take ends the take: a take is one unbroken stretch
   // of song, which is what lets it be placed on the timeline at all.
@@ -261,15 +271,18 @@ async function play() {
   if (rec.session && capture.open) { await beginTake(); return; }
   transport.play();
   synth.start();
+  traces.silence(null);
+  traces.start();
   showSplash(false);
   document.body.classList.add('immersed');
-  status('singing');
+  status(traces.size ? `singing along with ${traces.size === 1 ? 'one kept session' : `${traces.size} kept sessions`}` : 'singing');
 }
 
 function pause() {
   const wasTake = !!rec.take;
   transport.pause();
   synth.stop();
+  traces.stop();
   document.body.classList.remove('immersed');
   status('paused');
   if (wasTake) rec.ending = endTake();
@@ -970,11 +983,14 @@ ui.scrub.addEventListener('pointerup', () => { scrubbing = false; });
 
 // reveal the chrome whenever the pointer moves
 let hideTimer;
-document.addEventListener('pointermove', () => {
+const reveal = () => {
   document.body.classList.remove('immersed');
   clearTimeout(hideTimer);
   if (transport.playing) hideTimer = setTimeout(() => document.body.classList.add('immersed'), 2200);
-});
+};
+document.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') reveal(); });
+// A finger has no hover: a touch anywhere brings the controls back.
+document.addEventListener('pointerdown', reveal, { passive: true });
 
 // ── drag and drop ────────────────────────────────────────────────────
 
@@ -1258,6 +1274,9 @@ async function beginTake() {
     const startedAt = await capture.begin();
     transport.play();
     synth.start();
+    // Other sessions sing with you; this one does not sing over itself.
+    traces.silence(rec.session.id);
+    traces.start();
     // What the singer hears at a context time reached their ears a little
     // later, so a sound recorded at that moment belongs to slightly earlier song.
     const lag = outputLatency(ctx).total;
@@ -1360,6 +1379,7 @@ async function resumeSession(saved) {
   if (score?.voices?.[saved.part?.index] && saved.part.index !== voiceIndex) {
     while (voiceIndex !== saved.part.index) cycleVoice();
   }
+  traces.remove(saved.id);
   rec.session = saved;
   ui.recSinger.value = saved.singer || ui.recSinger.value;
   ui.recKind.value = saved.media.kind;
@@ -1437,6 +1457,13 @@ async function renderSessions() {
       go.addEventListener('click', () => resumeSession(saved));
       actions.append(go);
     }
+    if (saved.id !== rec.session?.id && sameSong(saved) && saved.takes.length) {
+      const along = el('button', 'label', traces.has(saved.id) ? 'Playing along' : 'Play along');
+      along.title = 'Hear these takes with the song when it plays';
+      along.setAttribute('aria-pressed', String(traces.has(saved.id)));
+      along.addEventListener('click', () => togglePlayAlong(saved, along));
+      actions.append(along);
+    }
     const down = el('button', 'label', 'Download');
     down.title = 'Every take, and session.json saying where each one sits in the song';
     down.disabled = !saved.takes.length;
@@ -1447,6 +1474,7 @@ async function renderSessions() {
     drop.disabled = saved.id === rec.session?.id;
     drop.addEventListener('click', async () => {
       if (!confirm(`Delete ${saved.takes.length} take${saved.takes.length === 1 ? '' : 's'} of ${saved.song?.title || 'this song'}? This cannot be undone.`)) return;
+      traces.remove(saved.id);
       await deleteSession(saved.id);
       status('session deleted');
       renderSessions();
@@ -1455,6 +1483,24 @@ async function renderSessions() {
     li.append(actions);
     return li;
   }));
+}
+
+async function togglePlayAlong(saved, button) {
+  if (traces.has(saved.id)) {
+    traces.remove(saved.id);
+    status(`${saved.singer || 'that session'} no longer plays along`);
+    return;
+  }
+  button.disabled = true;
+  button.textContent = 'Reading…';
+  try {
+    const trace = await traces.add(saved);
+    status(`${saved.singer || 'the session'} plays along${trace.loose ? ' (loosely: this browser could not decode the sound)' : ''} — press play`);
+  } catch (err) {
+    setError(`could not play that session along: ${err.message || err}`);
+  } finally {
+    renderSessions();
+  }
 }
 
 async function downloadSession(saved, button) {
@@ -1479,6 +1525,45 @@ async function downloadSession(saved, button) {
 }
 
 ui.btnRecord.addEventListener('click', () => openRecorder(ui.recorder.hidden));
+
+// ── the buttons a thumb needs ────────────────────────────────────────
+//
+// Play and record, where a phone is held, and a step back. On a keyboard all
+// three are space and ←; on a phone there is no keyboard, so they are buttons.
+
+ui.btnPlay.addEventListener('click', () => { ui.btnPlay.blur(); toggle(); });
+ui.btnBack.addEventListener('click', () => { ui.btnBack.blur(); transport.seek(transport.time - 5); });
+// One button that does the next thing recording needs: open the panel, turn the
+// camera on, then record, pause, continue.
+ui.btnRec.addEventListener('click', () => {
+  ui.btnRec.blur();
+  if (rec.take || rec.starting) { toggle(); return; }
+  if (capture.open && rec.session) { toggle(); return; }
+  if (ui.recorder.hidden) { openRecorder(true); return; }
+  armRecorder();
+});
+// A tap on the title card is the space bar of a touch screen.
+ui.splash.addEventListener('click', () => { if (!transport.playing) toggle(); });
+if (matchMedia('(pointer: coarse)').matches) {
+  ui.splashHint.innerHTML = 'tap <kbd>▶</kbd> to sing · <kbd>●</kbd> to record yourself';
+}
+
+let playKey = '';
+function renderPlayButtons() {
+  const recording = !!rec.take || rec.starting;
+  const armed = capture.open && !!rec.session;
+  const key = `${transport.playing}|${recording}|${armed}|${rec.session?.takes.length ?? 0}|${ui.recorder.hidden}`;
+  if (key === playKey) return;
+  playKey = key;
+  const playing = transport.playing;
+  ui.btnPlay.textContent = playing ? '❚❚' : armed ? '●' : '▶';
+  ui.btnPlay.setAttribute('aria-label', playing ? 'Pause' : armed ? 'Record' : 'Play');
+  ui.btnPlay.title = playing ? 'Pause (space)' : armed ? 'Record (space)' : 'Play (space)';
+  ui.btnPlay.classList.toggle('live', recording);
+  ui.btnRec.textContent = recording ? '❚❚ Pause' : armed ? (rec.session.takes.length ? '● Continue' : '● Record') : '● Record';
+  ui.btnRec.classList.toggle('live', recording);
+  ui.btnRec.title = recording ? 'Pause the take' : armed ? 'Record a take' : ui.recorder.hidden ? 'Record yourself singing this song' : 'Turn on the camera';
+}
 ui.recClose.addEventListener('click', () => openRecorder(false));
 ui.recArm.addEventListener('click', armRecorder);
 ui.recGo.addEventListener('click', () => { ui.recGo.blur(); toggle(); });
@@ -1523,7 +1608,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 
 // A handle for the console, and the hook a backend would drive the player through.
 window.karaoke = {
-  transport, synth, stage, lyrics, library,
+  transport, synth, stage, lyrics, library, traces,
   get score() { return score; },
   play, pause, load, loadFromUrl, openSong,
   recording: { capture, get session() { return rec.session; }, open: openRecorder, finish: finishSession, list: listSessions, export: exportSession },

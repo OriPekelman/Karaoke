@@ -42,6 +42,8 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body { height: 100%; }
+/* The visible height on a phone, not the one behind its address bar. */
+@supports (height: 100dvh) { body { height: 100dvh; } }
 
 body {
   background: var(--bg);
@@ -89,6 +91,8 @@ button.label, select.label {
   transition: color .2s, border-color .2s, background .2s;
 }
 button.label:hover, select.label:hover { color: var(--ink); border-color: var(--rule); }
+/* No double-tap zoom on a control: a tap on a button is a press. */
+button, select, #scrub { touch-action: manipulation; }
 button.label:disabled { opacity: .3; cursor: default; border-color: transparent; color: var(--ink-soft); }
 button.label[aria-pressed="true"] { color: var(--ink); border-color: var(--rule); background: var(--ink-faint); }
 select.label { -webkit-appearance: none; appearance: none; max-width: 22ch; text-overflow: ellipsis; }
@@ -140,9 +144,66 @@ body.immersed .chrome:hover { opacity: 1; }
 .sw { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .sw.natural { background: var(--ink); }
 .sw.alt     { background: var(--alt); }
-.transport { display: flex; gap: 14px; align-items: baseline; }
+.transport { display: flex; gap: 14px; align-items: center; }
+
+/* Play and record: the three things a thumb needs, which space and ← do on a
+   keyboard. They stay in sight while you sing — on a phone there is no pointer
+   hovering to bring them back, and pausing should never take a hunt. */
+.deck { display: inline-flex; align-items: center; gap: 4px; }
+#btn-play {
+  width: 40px; height: 40px;
+  padding: 0;
+  font-size: 15px;
+  letter-spacing: 0;
+  line-height: 1;
+  color: var(--ink);
+  border-color: var(--ink-dim);
+}
+#btn-play.live, #btn-rec.live { color: var(--alt); border-color: currentColor; }
+body.immersed .chrome.bottom { opacity: .5; }
+/* A finger cannot hover to bring a faded bar back, so the first touch only
+   reveals it: what cannot be seen cannot be pressed by accident. */
+@media (pointer: coarse) { body.immersed .chrome.top { pointer-events: none; } }
+body.immersed .chrome.bottom:hover { opacity: 1; }
 .keys { text-align: right; }
 @media (max-width: 780px) { .keys, .legend { display: none; } }
+
+/* A phone: the song's name on its own line, the tools in a row you can swipe,
+   and play and record big, in the middle, where the thumb is. The Record button
+   at the top moves down beside play. */
+@media (max-width: 780px), (pointer: coarse) {
+  .chrome { gap: 10px; padding: 10px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); }
+  .chrome.top { flex-wrap: wrap; padding-top: max(10px, env(safe-area-inset-top)); }
+  .top .meta { flex: 1 1 100%; flex-direction: row; gap: 10px; align-items: baseline; }
+  .tools {
+    flex: 1 1 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    margin-inline: -6px;
+    padding-inline: 6px;
+    mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 18px), transparent);
+  }
+  .tools::-webkit-scrollbar { display: none; }
+  .tools > * { flex: none; }
+  button.label, select.label { padding: 9px 11px; }
+  .stepper .tick { padding: 9px 10px; }
+  #btn-record { display: none; }
+
+  .chrome.bottom {
+    justify-content: center;
+    padding-bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+  }
+  .transport { flex-wrap: wrap; justify-content: center; gap: 4px 12px; }
+  .deck { flex: 1 1 100%; justify-content: center; gap: 14px; }
+  #btn-play { width: 60px; height: 60px; font-size: 20px; }
+  #btn-back, #btn-rec { padding: 11px 14px; font-size: 11px; }
+  #btn-rec { color: var(--ink); border-color: var(--rule); }
+}
+@media (min-width: 781px) and (pointer: fine) {
+  /* On a computer the Record button lives at the top, with the other tools. */
+  #btn-rec { display: none; }
+}
 
 /* ── the stage ─────────────────────────────────────────────────────── */
 
@@ -383,6 +444,11 @@ body.immersed .chrome:hover { opacity: 1; }
   transition: height .2s ease;
 }
 #scrub:hover #scrub-fill, #scrub:hover::before { height: 3px; }
+/* A finger needs more than a hairline to land on. */
+@media (pointer: coarse) {
+  #scrub { height: 22px; }
+  #scrub-fill, #scrub::before { height: 3px; }
+}
 
 /* ── drop target ───────────────────────────────────────────────────── */
 
@@ -699,6 +765,73 @@ body.immersed #recorder:hover { opacity: 1; }
 }
 #rec-sessions .drop:hover { color: var(--ink); }
 #rec-sessions .drop:disabled { opacity: .3; cursor: default; }
+
+/* On a phone the panel hangs from the top, so the words stay where they are at
+   the bottom; while a take runs it keeps only you and the buttons. */
+@media (max-width: 780px) {
+  #recorder {
+    top: max(8px, env(safe-area-inset-top));
+    bottom: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: 62dvh;
+    overscroll-behavior: contain;
+  }
+  .rec-view:not(.audio-only) { aspect-ratio: auto; height: 24dvh; }
+  body.recording .rec-view:not(.audio-only) { height: 18dvh; }
+  body.recording #recorder .rec-setup,
+  body.recording #recorder .rec-hint,
+  body.recording #recorder .rec-part,
+  body.recording #recorder #rec-takes,
+  body.recording #recorder #rec-saved-title,
+  body.recording #recorder #rec-sessions { display: none; }
+  #traces { top: 4px; width: 28vw; }
+}
+
+/* Kept sessions playing along: a small picture of each singer, in the corner,
+   lit while they sing and dim while they rest. */
+#traces {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: clamp(10px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: clamp(96px, 16vw, 180px);
+  max-height: 60%;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+#traces[hidden] { display: none; }
+.trace {
+  position: relative;
+  margin: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--rule);
+  transition: opacity .3s ease;
+}
+.trace.audio { aspect-ratio: auto; background: var(--ink-faint); }
+.trace.idle { opacity: .4; }
+.trace video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.trace video.on { opacity: 1; }
+.trace figcaption {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .3em;
+  padding: 2px 2px 2px 8px;
+  color: var(--ink);
+  text-shadow: 0 0 6px rgba(0, 0, 0, .8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trace:not(.audio) figcaption { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(transparent, rgba(0, 0, 0, .55)); color: #F3EFE6; }
+.trace .drop { margin-inline-start: auto; padding: 2px 7px; font-size: 13px; letter-spacing: 0; color: inherit; }
 
 #dropzone {
   position: fixed;

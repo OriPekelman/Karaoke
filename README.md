@@ -339,6 +339,35 @@ and a `session.json` that says where each one sits:
 - `timeline` has already decided which take is heard when — later takes win
   from their punch-in — as pieces of `{ file, from, to, mediaAt }`.
 
+### Singing with the ones already kept
+
+**Play along** on a kept session of the open song puts it back in the song:
+press play and its takes are heard where they were sung — the same timeline
+`session.json` gives, so a redone line is heard once, the way it was meant —
+with a small picture of the singer in the corner, lit while they sing and dim
+while they rest. Turn on as many as you like; **×** on a picture, or the button
+again, stops one. They follow the playhead, pauses and the speed, and they keep
+playing while you record: put on your headphones, play along the alto someone
+kept yesterday, and record the soprano against her. The session you are
+recording is never played back over itself.
+
+The sound is scheduled on the audio clock, like the guide tone; the picture is a
+muted video kept within a quarter of a second of it. A browser that cannot
+decode a take's sound plays it from the video itself instead, a little more
+loosely. Played at another speed than it was sung, a take changes pitch with it.
+
+### On a phone
+
+The bar at the bottom carries what a keyboard does with space and ←: a big
+**▶** to play and pause, **⟲ 5s**, and **● Record**, which does the next thing
+recording needs — opens the panel, turns the camera on, then records, pauses and
+carries on. With the camera on, ▶ records too. The panel hangs from the top so
+the words stay where they are, and shrinks to you and its buttons while a take
+runs; close it and the bottom button still records. The other tools sit in a
+row under the title that you swipe, a tap on the title card starts the song, and
+while you sing the first touch only brings the bars back, so nothing is pressed
+by accident.
+
 Starts are measured from the audio clock and allow for the output latency the
 browser reports; they are good to a few tens of milliseconds. Bluetooth
 headphones add latency browsers do not always report, so wired ones are the safe
@@ -624,6 +653,9 @@ js/
   midi.js        .kar and .mid — karaoke MIDI, words and all
   stage.js       canvas: a dot per voice, the contours, the phrase ahead
   lyrics.js      the words, and where each syllable landed on screen
+  recorder.js    camera and microphone, and the takes kept in IndexedDB
+  takes.js       what a recording session is: takes, punch-in timeline, session.json
+  traces.js      kept sessions played along with the song, sound on the audio clock
 sw.js            the service worker: the app itself, offline
 assets/          library.json + demo scores + icons
 server/

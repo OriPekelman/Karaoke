@@ -225,7 +225,7 @@ export async function deleteSession(id) {
   });
 }
 
-async function takeBlob(session, n) {
+export async function takeBlob(session, n) {
   const row = await run([TAKES], 'readonly', tx => tx.objectStore(TAKES).get(`${session.id}/${n}`));
   return row?.blob ?? null;
 }

@@ -49,6 +49,7 @@
     <p class="hint" id="splash-hint">press <kbd>space</kbd> to sing · drop a <em>.musicxml</em>, <em>.mxl</em>, <em>.mscz</em> or <em>.kar</em> file anywhere</p>
     <p class="hint" id="splash-loading">reading the score<i class="ell"></i></p>
   </div>
+  <div id="traces" hidden aria-label="Kept sessions playing along"></div>
   <p id="error" hidden></p>
 </main>
 
@@ -58,6 +59,11 @@
     <span class="label"><i class="sw alt"></i>a semitone out&nbsp;♯♭</span>
   </div>
   <div class="transport">
+    <span class="deck" role="group" aria-label="Play and record">
+      <button class="label" id="btn-back" title="Back 5 seconds (←)" aria-label="Back 5 seconds">⟲ 5s</button>
+      <button class="label" id="btn-play" title="Play (space)" aria-label="Play">▶</button>
+      <button class="label" id="btn-rec" title="Record yourself singing this song">● Record</button>
+    </span>
     <span class="label mono" id="clock">0:00</span>
     <span class="label dim" id="status">ready</span>
     <span class="label dim" id="tweaks"></span>

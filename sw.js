@@ -17,7 +17,7 @@
  * old cache on activate.
  */
 
-const VERSION = 'karaoke-v8';
+const VERSION = 'karaoke-v9';
 const TIMEOUT = 2500;
 const SHELL = [
   './',
@@ -36,6 +36,7 @@ const SHELL = [
   'js/midi.js',
   'js/musicxml.js',
   'js/recorder.js',
+  'js/traces.js',
   'js/score.js',
   'js/sources.js',
   'js/stage.js',
