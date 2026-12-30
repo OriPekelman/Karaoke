@@ -136,7 +136,9 @@ body.immersed .chrome:hover { opacity: 1; }
 
 .top .meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .top .meta .label { overflow: hidden; text-overflow: ellipsis; }
-.tools { display: flex; align-items: center; gap: 4px; }
+/* Wrapping, not widening: a row of buttons longer than the window would stretch
+   the page, and the stage with it, pushing the words off-centre. */
+.tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 
 .bottom { align-items: flex-end; }
 .legend { display: flex; gap: 16px; }
@@ -165,8 +167,10 @@ body.immersed .chrome.bottom { opacity: .5; }
    reveals it: what cannot be seen cannot be pressed by accident. */
 @media (pointer: coarse) { body.immersed .chrome.top { pointer-events: none; } }
 body.immersed .chrome.bottom:hover { opacity: 1; }
-.keys { text-align: right; }
+.keys { text-align: right; white-space: normal; min-width: 0; line-height: 2; }
 @media (max-width: 780px) { .keys, .legend { display: none; } }
+/* Wrapped onto four lines the key legend is taller than it is useful. */
+@media (max-width: 1100px) { .keys { display: none; } }
 
 /* A phone: the song's name on its own line, the tools in a row you can swipe,
    and play and record big, in the middle, where the thumb is. The Record button
@@ -228,6 +232,16 @@ body.immersed .chrome.bottom:hover { opacity: 1; }
 
 /* reserves the vertical space the pitch contour is drawn into */
 #band { align-self: stretch; min-height: 12vh; }
+/* a staff above the dots needs room for both, whatever the screen */
+body.scored #band { min-height: max(24vh, 170px); }
+
+/* Notation glyphs for the staff: a subset of Bravura (SIL OFL 1.1, see
+   assets/notes-OFL.txt), renamed as the licence asks of a modified font. */
+@font-face {
+  font-family: "Karaoke Notes";
+  src: url("../assets/notes.woff2") format("woff2");
+  font-display: block;
+}
 
 #lines {
   position: relative;

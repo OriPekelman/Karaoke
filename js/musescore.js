@@ -112,6 +112,7 @@ export function parseMuseScore(xmlText) {
     voices,
     accompaniment,
     chords: dedupeChords(rawChords, map),
+    bars: picked[0].bars ?? [],
     tracks: (trackKeys.length ? trackKeys : ['1']).map((key, i) => ({ key, label: `Verse ${key}`, order: i })),
     duration: Math.max(...voices.map(v => v.notes.at(-1)?.end ?? 0)),
     source: 'musescore',
@@ -170,6 +171,7 @@ function laneLabel(lane, sharesStaff, order) {
 function scanStaff(staff, tempos, chords) {
   let q = 0;
   let fifths = 0;
+  const bars = [];
   const byVoice = new Map();
   const laneOf = key => {
     if (!byVoice.has(key)) byVoice.set(key, { voice: key, notes: [], lyricCount: 0, openTies: [] });
@@ -180,6 +182,7 @@ function scanStaff(staff, tempos, chords) {
     const voices = children(measure, 'voice');
     const lanes = voices.length ? voices : [measure];
     let measureLength = 0;
+    bars.push(q);
 
     lanes.forEach((lane, laneIndex) => {
       const out = laneOf(String(laneIndex + 1));
@@ -257,7 +260,7 @@ function scanStaff(staff, tempos, chords) {
     q += measureLength > 0 ? measureLength : 4;
   }
 
-  return [...byVoice.values()].map(({ voice, notes, lyricCount }) => ({ voice, notes, lyricCount }));
+  return [...byVoice.values()].map(({ voice, notes, lyricCount }) => ({ voice, notes, lyricCount, bars }));
 }
 
 function durationOf(el, tupletRatio, fallbackBarQuarters) {

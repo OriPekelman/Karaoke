@@ -17,7 +17,7 @@
  * old cache on activate.
  */
 
-const VERSION = 'karaoke-v9';
+const VERSION = 'karaoke-v10';
 const TIMEOUT = 2500;
 const SHELL = [
   './',
@@ -39,6 +39,7 @@ const SHELL = [
   'js/traces.js',
   'js/score.js',
   'js/sources.js',
+  'js/staff.js',
   'js/stage.js',
   'js/store.js',
   'js/synth.js',
@@ -48,6 +49,7 @@ const SHELL = [
   'js/zip.js',
   'manifest.webmanifest',
   'assets/icon.svg',
+  'assets/notes.woff2',
   // The demos come too: a fresh install that goes offline should still have
   // something to sing. Your own songs are not here — they arrive in the store
   // the first time you open them.

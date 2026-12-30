@@ -94,6 +94,20 @@ export class Synth {
     this.reset();
   }
 
+  /**
+   * Change who the tone sings while the song runs — everybody, or one part on
+   * its own. Only the tone's own notes are cut; the piano and a backing
+   * recording carry on underneath as if nothing happened.
+   */
+  swapNotes(notes, voices = 1) {
+    this.notes = notes;
+    this.bus.gain.value = BUS_GAIN / Math.sqrt(Math.max(1, voices));
+    for (const v of this._voices) if (!v.under) v.stop();
+    const t = this.transport.time;
+    this._cursor = 0;
+    while (this._cursor < this.notes.length && this.notes[this._cursor].end <= t) this._cursor++;
+  }
+
   /** The other instruments, already timed against the same clock. */
   setAccompaniment(notes) {
     this.accompaniment = notes ?? [];
@@ -181,6 +195,7 @@ export class Synth {
       const played = this.piano.play(midi, at, dur, { gain: 0.85, destination: this.accompBus });
       if (played) {
         const voice = {
+          under: true,
           stop: () => { played.stop(); this._voices.delete(voice); },
           release: () => { played.stop(); this._voices.delete(voice); },
         };
@@ -234,6 +249,7 @@ export class Synth {
     osc.stop(stopAt); shimmer.stop(stopAt); upper.stop(stopAt);
 
     const voice = {
+      under,
       stop: () => { try { osc.stop(); shimmer.stop(); upper.stop(); } catch {} this._voices.delete(voice); },
       release: () => {
         const now = ctx.currentTime;

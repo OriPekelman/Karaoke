@@ -33,6 +33,7 @@ const ui = {
   playlist: $('playlist'), sideCount: $('side-count'), sideClose: $('side-close'), btnFind: $('btn-find'),
   btnOpen: $('btn-open'), btnGuide: $('btn-guide'), btnTheme: $('btn-theme'),
   btnLang: $('btn-lang'), btnVoice: $('btn-voice'), btnAll: $('btn-all'), btnAccomp: $('btn-accomp'),
+  btnSolo: $('btn-solo'), btnScore: $('btn-score'),
   btnSpeed: $('btn-speed'), btnSlower: $('btn-slower'), btnFaster: $('btn-faster'),
   btnRecord: $('btn-record'), recorder: $('recorder'), recState: $('rec-state'), recClose: $('rec-close'),
   recView: $('rec-view'), recPreview: $('rec-preview'), recLevel: $('rec-level'), recBadge: $('rec-badge'),
@@ -64,6 +65,8 @@ let opened = {};         // the setlist entry the score came from, when there wa
 let trackIndex = 0;      // which language leads
 let voiceIndex = 0;      // which singer is mine
 let allVoices = true;    // draw everyone's line, or only mine
+let solo = false;        // the tone sings only my part, not everybody's
+let scored = false;      // the band is a staff, with my line written on it
 let dotAlpha = 1;
 let lastFrame = performance.now() / 1000;
 
@@ -117,20 +120,23 @@ async function load(promise, listed = {}) {
     transport.duration = score.duration;
     transport.seek(-transport.leadIn);
 
-    // The guide tone sings the whole score; the dots ride the voices drawn.
-    synth.setNotes(score.guideNotes, score.voices.length);
+    // The guide tone sings the whole score, or only your part of it; the dots
+    // ride the voices drawn.
+    synth.setNotes(...toneNotes());
     synth.setAccompaniment(score.accompaniment?.notes ?? []);
     renderAccompButton();
     chordStyle = defaultChordStyle();
     lyrics.chordStyle = chordStyle;
     // Stage first: setting the words lays out a line, and the line is measured
     // against the pitch scale of the voices on the canvas.
+    stage.setSource({ bars: score.bars ?? [], respell: score.source === 'midi' });
     stage.setVoices(drawnVoices());
     lyrics.setScore(score, { voice: voiceIndex, track: trackIndex });
     relayout();
     renderLanguageButton();
     renderVoiceButton();
     renderAllVoicesButton();
+    renderSoloButton();
     renderRecorder();
     showSplash(true);
     setLoading(false);
@@ -316,6 +322,8 @@ document.addEventListener('keydown', e => {
   else if (k === 'l' || k === 'L') cycleLanguage();
   else if (k === 'v' || k === 'V') cycleVoice();
   else if (k === 'a' || k === 'A') toggleAllVoices();
+  else if (k === 'i' || k === 'I') toggleSolo();
+  else if (k === 'k' || k === 'K') toggleScore();
   else if (k === 'o' || k === 'O') ui.fileInput.click();
   else if (k === 'm' || k === 'M') openRecorder(ui.recorder.hidden);
   else if (k === 'n' || k === 'N') { library.step(1); openSong(library.index); }
@@ -438,7 +446,8 @@ function renderLanguageButton() {
 
 /**
  * Take a different part. The dot, the pitch band and the top row move to that
- * singer; the guide tone does not change, because it is singing everybody.
+ * singer. The guide tone goes on singing everybody — unless it is isolating
+ * your part, in which case it follows you to the new one.
  */
 function cycleVoice() {
   if (!score || score.voices.length < 2) return;
@@ -451,6 +460,7 @@ function cycleVoice() {
   lyrics.setVoice(voiceIndex);
   stage.setVoices(drawnVoices());
   renderVoiceButton();
+  if (solo) synth.swapNotes(...toneNotes());
   relayout();
   stage.snap();
 }
@@ -476,6 +486,52 @@ function toggleAllVoices() {
   stage.snap();
 }
 
+/**
+ * Isolate your part. Learning an alto line against three other parts is hard
+ * precisely because the soprano is louder in the ear than you are; so the tone
+ * can sing your line alone. The piano is not a voice and keeps its own switch,
+ * as does what is drawn — you can hear only yourself and still see everyone.
+ */
+function toneNotes() {
+  const mine = solo && score.voices.length > 1;
+  return mine ? [score.voices[voiceIndex].notes, 1] : [score.guideNotes, score.voices.length];
+}
+
+function toggleSolo() {
+  if (!score || score.voices.length < 2) return;
+  solo = !solo;
+  synth.swapNotes(...toneNotes());
+  renderSoloButton();
+  status(solo ? `only ${score.voices[voiceIndex].label} sounds` : 'every part sounds');
+}
+
+function renderSoloButton() {
+  if (!ui.btnSolo) return;
+  ui.btnSolo.hidden = !(score && score.voices.length > 1);
+  ui.btnSolo.setAttribute('aria-pressed', String(solo));
+}
+
+/**
+ * The staff, for those who read one: five lines at the top of the stage with
+ * your line written on them, each note over its syllable. The dots stay where
+ * they were, underneath. The glyphs are a font, fetched the first time this is asked
+ * for; until it lands the notes are plain ovals in the right places.
+ */
+function toggleScore() {
+  scored = !scored;
+  document.body.classList.toggle('scored', scored);
+  stage.setStaff(scored);
+  ui.btnScore.setAttribute('aria-pressed', String(scored));
+  if (scored && !stage.fontReady && document.fonts?.load) {
+    document.fonts.load('32px "Karaoke Notes"', '\uE050')
+      .then(found => { stage.fontReady = found.length > 0; })
+      .catch(() => {});
+  }
+  relayout();
+  stage.snap();
+  status(scored ? 'score shown' : 'score hidden');
+}
+
 function renderAllVoicesButton() {
   if (!ui.btnAll) return;
   ui.btnAll.hidden = !(score && score.voices.length > 1);
@@ -498,6 +554,8 @@ ui.btnTheme.addEventListener('click', toggleTheme);
 if (ui.btnLang) ui.btnLang.addEventListener('click', cycleLanguage);
 if (ui.btnVoice) ui.btnVoice.addEventListener('click', cycleVoice);
 if (ui.btnAll) ui.btnAll.addEventListener('click', toggleAllVoices);
+if (ui.btnSolo) ui.btnSolo.addEventListener('click', toggleSolo);
+if (ui.btnScore) ui.btnScore.addEventListener('click', toggleScore);
 
 ui.fileInput.addEventListener('change', () => { handleFiles([...ui.fileInput.files]); ui.fileInput.value = ''; });
 
@@ -1221,6 +1279,7 @@ async function armRecorder() {
         latency: outputLatency(ctx),
         setup: {
           guideTone: synth.enabled,
+          solo: solo && score.voices.length > 1,
           accompaniment: !!(synth.accompanying && score.accompaniment),
           backing: synth.track.buffer
             ? { name: synth.track.name, offset: synth.track.offset, stretch: synth.track.stretch }

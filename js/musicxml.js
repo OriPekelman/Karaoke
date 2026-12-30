@@ -98,6 +98,8 @@ export function parseMusicXML(text) {
     voices,
     accompaniment: readAccompaniment(scanned, picked, parts, partNames, tempos),
     chords: timeChords(scanned.flatMap(part => part.chords), tempos),
+    // Where the bars begin, in quarter notes — only the staff view asks.
+    bars: scanned[picked[0].partIndex].bars,
     tracks: usedTracks.length ? usedTracks : [{ key: '1', label: 'Lyrics', order: 1 }],
     duration: Math.max(...voices.map(v => v.notes.at(-1)?.end ?? 0)),
     source: 'musicxml',
@@ -236,8 +238,10 @@ function scanPart(part, tracks) {
   const notes = [];
   const tempos = [];
   const chords = [];
+  const bars = [];
 
   for (const measure of children(part, 'measure')) {
+    bars.push(measureStart);
     let cursor = 0;       // divisions from start of measure
     let furthest = 0;
     let chordAnchor = 0;
@@ -331,7 +335,7 @@ function scanPart(part, tracks) {
     measureStart += measureQuarters;
   }
 
-  return { notes, tempos, chords };
+  return { notes, tempos, chords, bars };
 }
 
 /**

@@ -240,6 +240,7 @@ export class LyricView {
   geometry(originRect) {
     return this.rows.map(row => ({
       voice: row.voice,
+      track: row.track,
       lead: row.lead,
       line: row.line ?? null,
       nextLine: row.lineIndex >= 0 ? row.track.lines[row.lineIndex + 1] ?? null : null,
