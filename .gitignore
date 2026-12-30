@@ -12,3 +12,4 @@ node_modules/
 # (third-party / in-copyright material is not shipped — see README).
 songs/*
 !songs/.gitkeep
+public/

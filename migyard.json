@@ -1,0 +1,14 @@
+{
+  "applications": {
+    "web": {
+      "distro": "alpine",
+      "build": "set -e; rm -rf public; mkdir public; cp -R index.html manifest.webmanifest sw.js css js assets public/",
+      "static": "public",
+      "headers": [
+        { "path": "/sw.js", "set": { "Cache-Control": "no-cache" } },
+        { "path": "/manifest.webmanifest", "set": { "Content-Type": "application/manifest+json" } }
+      ],
+      "main": true
+    }
+  }
+}
